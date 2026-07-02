@@ -1,0 +1,70 @@
+openapi: 3.0.0
+info:
+  title: OCR KTP API Service
+  description: API ringan dan stateless untuk ekstraksi data KTP menggunakan Google Gemini AI.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+    description: Local server
+paths:
+  /ocr/{jenis_dokumen}:
+    post:
+      summary: Ekstrak data dokumen
+      description: Mengekstrak data dari gambar dokumen base64 (KTP, NPWP, SIM, KK, PASSPORT, AUTO).
+      parameters:
+        - in: path
+          name: jenis_dokumen
+          schema:
+            type: string
+            enum: [KTP, NPWP, SIM, KK, PASSPORT, AUTO]
+          required: true
+          description: Jenis dokumen yang akan diekstrak
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dokumen_base64:
+                  type: string
+                  description: String base64 dari gambar atau PDF (1 halaman max) dokumen.
+                mime_type:
+                  type: string
+                  description: Mime type gambar (misal image/jpeg atau application/pdf)
+              required:
+                - dokumen_base64
+                - mime_type
+      responses:
+        '200':
+          description: Berhasil diekstrak
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: object
+                    description: Data yang bervariasi bergantung pada jenis dokumen.
+        '400':
+          description: Request tidak valid
+        '401':
+          description: Token X-API-Key salah atau tidak disertakan
+        '413':
+          description: Ukuran file base64 lebih dari batas (10MB)
+        '422':
+          description: PDF melebihi 1 halaman
+        '429':
+          description: Rate limit dilampaui (Limit IP atau limit Google Gemini)
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key

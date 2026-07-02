@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html class="light" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>API Gateway - Admin Dashboard</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet"/>
+<script>
+tailwind.config = {
+    darkMode: "class",
+    theme: {
+        extend: {
+            colors: {
+                primary: "#2563eb",
+                "primary-hover": "#1d4ed8",
+                surface: "#ffffff",
+                "surface-muted": "#f3f4f6",
+                "surface-border": "#e5e7eb",
+                danger: "#dc2626",
+                "danger-hover": "#b91c1c",
+            },
+            fontFamily: {
+                sans: ['Inter', 'sans-serif'],
+                mono: ['JetBrains Mono', 'monospace'],
+            }
+        }
+    }
+}
+</script>
+<style>
+    body { font-family: 'Inter', sans-serif; background-color: #f9fafb; color: #111827; }
+    .toast {
+        position: fixed; bottom: 20px; right: 20px;
+        background: #10b981; color: white;
+        padding: 1rem 2rem; border-radius: 8px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        transform: translateY(100px); opacity: 0;
+        transition: all 0.3s ease; z-index: 1000;
+    }
+    .toast.error { background: #ef4444; }
+    .toast.show { transform: translateY(0); opacity: 1; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .nav-item.active { background-color: #e5e7eb; color: #111827; font-weight: 600; border-left: 4px solid #2563eb; }
+</style>
+</head>
+<body class="flex h-screen overflow-hidden">
+
+<!-- Login Screen -->
+<div id="login-section" class="fixed inset-0 bg-gray-100 z-[100] flex items-center justify-center">
+    <div class="max-w-md w-full bg-white p-8 rounded-xl shadow-lg border border-gray-200">
+        <div class="text-center mb-6">
+            <i class="fa-solid fa-shield-halved text-4xl text-primary mb-3"></i>
+            <h2 class="text-2xl font-bold text-gray-800">Admin Login</h2>
+        </div>
+        <div class="mb-5">
+            <label class="block text-sm font-medium text-gray-600 mb-2">Master Token (X-API-Key)</label>
+            <input type="password" id="master-token" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" placeholder="Enter Master Token">
+        </div>
+        <button onclick="login()" class="w-full py-2.5 bg-primary text-white rounded-lg font-semibold hover:bg-primary-hover transition-colors shadow-sm">
+            <i class="fa-solid fa-right-to-bracket mr-2"></i> Access Dashboard
+        </button>
+    </div>
+</div>
+
+<!-- Dashboard Section -->
+<div id="dashboard-section" style="display: none;" class="flex w-full h-full">
+    
+    <!-- Sidebar -->
+    <nav class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0">
+        <div class="h-16 flex items-center px-6 border-b border-gray-200">
+            <i class="fa-solid fa-server text-primary text-xl mr-3"></i>
+            <h1 class="text-lg font-bold text-gray-800">API Gateway</h1>
+        </div>
+        <div class="flex-1 py-4 overflow-y-auto">
+            <ul class="space-y-1">
+                <li><a href="#" onclick="switchTab('dashboard')" id="nav-dashboard" class="nav-item active flex items-center px-6 py-3 text-gray-600 hover:bg-gray-50 transition-colors"><i class="fa-solid fa-chart-line w-6 text-center mr-2"></i> Dashboard</a></li>
+                <li><a href="#" onclick="switchTab('keys')" id="nav-keys" class="nav-item flex items-center px-6 py-3 text-gray-600 hover:bg-gray-50 transition-colors"><i class="fa-solid fa-key w-6 text-center mr-2"></i> Gemini Keys</a></li>
+                <li><a href="#" onclick="switchTab('files')" id="nav-files" class="nav-item flex items-center px-6 py-3 text-gray-600 hover:bg-gray-50 transition-colors"><i class="fa-solid fa-folder-open w-6 text-center mr-2"></i> File Manager</a></li>
+                <li><a href="#" onclick="switchTab('security')" id="nav-security" class="nav-item flex items-center px-6 py-3 text-gray-600 hover:bg-gray-50 transition-colors"><i class="fa-solid fa-shield-virus w-6 text-center mr-2"></i> Rate & Cooldown</a></li>
+                <li><a href="#" onclick="switchTab('tester')" id="nav-tester" class="nav-item flex items-center px-6 py-3 text-gray-600 hover:bg-gray-50 transition-colors"><i class="fa-solid fa-flask w-6 text-center mr-2"></i> API Tester</a></li>
+                <li><a href="#" onclick="switchTab('config')" id="nav-config" class="nav-item flex items-center px-6 py-3 text-gray-600 hover:bg-gray-50 transition-colors"><i class="fa-solid fa-gear w-6 text-center mr-2"></i> System Config</a></li>
+            </ul>
+        </div>
+        <div class="p-4 border-t border-gray-200">
+            <button onclick="logout()" class="w-full py-2 text-gray-600 hover:text-danger hover:bg-red-50 rounded-lg transition-colors flex items-center justify-center">
+                <i class="fa-solid fa-power-off mr-2"></i> Logout
+            </button>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex flex-col h-screen overflow-hidden bg-gray-50">
+        <header class="h-16 bg-white border-b border-gray-200 flex items-center px-8 justify-between shrink-0">
+            <h2 class="text-xl font-semibold text-gray-800" id="page-title">Dashboard Overview</h2>
+            <button onclick="loadData()" class="text-gray-500 hover:text-primary transition-colors" title="Refresh Data">
+                <i class="fa-solid fa-rotate-right"></i> Refresh
+            </button>
+        </header>
+
+        <div class="flex-1 overflow-y-auto p-8">
+            <div class="max-w-6xl mx-auto">
+
+                <!-- TAB: DASHBOARD -->
+                <div id="tab-dashboard" class="tab-content active">
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                        <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+                            <div class="flex justify-between items-start">
+                                <div><p class="text-sm text-gray-500 font-medium uppercase">Total Sukses OCR</p><h3 class="text-3xl font-bold text-gray-800 mt-2" id="stat-success">0</h3></div>
+                                <div class="p-3 bg-blue-100 text-primary rounded-lg"><i class="fa-solid fa-check-double text-xl"></i></div>
+                            </div>
+                        </div>
+                        <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+                            <div class="flex justify-between items-start">
+                                <div><p class="text-sm text-gray-500 font-medium uppercase">IP Diblokir</p><h3 class="text-3xl font-bold text-danger mt-2" id="stat-ratelimit">0</h3></div>
+                                <div class="p-3 bg-red-100 text-danger rounded-lg"><i class="fa-solid fa-ban text-xl"></i></div>
+                            </div>
+                        </div>
+                        <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+                            <div class="flex justify-between items-start">
+                                <div><p class="text-sm text-gray-500 font-medium uppercase">Ukuran Cache</p><h3 class="text-3xl font-bold text-gray-800 mt-2" id="stat-cache">0 MB</h3></div>
+                                <div class="p-3 bg-green-100 text-green-600 rounded-lg"><i class="fa-solid fa-database text-xl"></i></div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-6 mb-8">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="text-lg font-semibold text-gray-800"><i class="fa-solid fa-chart-area text-primary mr-2"></i> Grafik Penggunaan API</h3>
+                            <div class="flex bg-gray-100 rounded-lg p-1">
+                                <button onclick="renderChart('24h')" id="btn-chart-24h" class="px-4 py-1.5 text-sm font-medium rounded-md bg-white shadow-sm text-gray-800">24 Jam</button>
+                                <button onclick="renderChart('7d')" id="btn-chart-7d" class="px-4 py-1.5 text-sm font-medium rounded-md text-gray-500 hover:text-gray-700">7 Hari</button>
+                            </div>
+                        </div>
+                        <div class="relative h-72 w-full">
+                            <canvas id="apiUsageChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-6 text-center">
+                        <i class="fa-solid fa-wand-magic-sparkles text-4xl text-gray-300 mb-3"></i>
+                        <h3 class="text-lg font-medium text-gray-800">Sistem Berjalan Normal</h3>
+                        <p class="text-gray-500 mt-1">Pilih menu di samping untuk mengelola pengaturan dan melihat log sistem.</p>
+                    </div>
+                </div>
+
+                <!-- TAB: GEMINI KEYS -->
+                <div id="tab-keys" class="tab-content">
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
+                            <h3 class="text-lg font-semibold text-gray-800"><i class="fa-solid fa-key text-primary mr-2"></i> Manajemen Gemini API Keys</h3>
+                            <button onclick="addGeminiKeyUI()" class="px-3 py-1.5 bg-primary text-white text-sm rounded hover:bg-primary-hover shadow-sm"><i class="fa-solid fa-plus mr-1"></i> Tambah Key</button>
+                        </div>
+                        <div class="p-6">
+                            <div class="mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg flex items-start text-sm text-blue-800">
+                                <i class="fa-solid fa-circle-info mt-0.5 mr-3"></i>
+                                <p>Sistem mendukung multi-key dengan mode <em>Round Robin</em>. Jika key pertama limit, akan otomatis menggunakan key kedua, dan seterusnya. Key yang error akan masuk cooldown.</p>
+                            </div>
+                            <ul id="gemini-keys-list" class="space-y-3 mb-6">
+                                <!-- Populated via JS -->
+                            </ul>
+                            <div class="border-t pt-4">
+                                <button onclick="saveGeminiKeys()" class="px-6 py-2 bg-green-600 text-white rounded font-medium hover:bg-green-700 shadow-sm"><i class="fa-solid fa-floppy-disk mr-2"></i> Simpan Perubahan Keys</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB: FILE MANAGER -->
+                <div id="tab-files" class="tab-content">
+                    <div class="flex gap-6 mb-6">
+                        <button onclick="loadFileTable('cache')" id="btn-show-cache" class="flex-1 py-3 bg-white border-2 border-primary text-primary rounded-xl font-semibold shadow-sm"><i class="fa-solid fa-box-archive mr-2"></i> Cache OCR</button>
+                        <button onclick="loadFileTable('logs')" id="btn-show-logs" class="flex-1 py-3 bg-white border-2 border-transparent text-gray-600 hover:border-gray-300 rounded-xl font-semibold shadow-sm transition-colors"><i class="fa-solid fa-file-lines mr-2"></i> System Logs</button>
+                    </div>
+
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div class="overflow-x-auto max-h-[500px]">
+                            <table class="w-full text-left">
+                                <thead class="bg-gray-50 border-b border-gray-200 sticky top-0">
+                                    <tr>
+                                        <th class="px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Nama File</th>
+                                        <th class="px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Ukuran</th>
+                                        <th class="px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Terakhir Diubah</th>
+                                        <th class="px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="file-list-body" class="divide-y divide-gray-200 text-sm">
+                                    <!-- Populated via JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB: SECURITY (RATE LIMIT & COOLDOWN) -->
+                <div id="tab-security" class="tab-content">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <!-- Rate Limit -->
+                        <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                            <div class="px-6 py-4 border-b border-gray-200 bg-gray-50">
+                                <h3 class="text-lg font-semibold text-gray-800"><i class="fa-solid fa-shield text-danger mr-2"></i> IP Terblokir (Rate Limit)</h3>
+                            </div>
+                            <div class="overflow-x-auto max-h-[400px]">
+                                <table class="w-full text-left">
+                                    <thead class="bg-gray-50 border-b border-gray-200 sticky top-0">
+                                        <tr>
+                                            <th class="px-6 py-3 text-xs font-semibold text-gray-500 uppercase">IP Address</th>
+                                            <th class="px-6 py-3 text-xs font-semibold text-gray-500 uppercase text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="ratelimit-body" class="divide-y divide-gray-200 text-sm">
+                                        <!-- JS -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- Cooldown -->
+                        <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                            <div class="px-6 py-4 border-b border-gray-200 bg-gray-50">
+                                <h3 class="text-lg font-semibold text-gray-800"><i class="fa-solid fa-hourglass-half text-orange-500 mr-2"></i> API Keys Cooldown</h3>
+                            </div>
+                            <div class="overflow-x-auto max-h-[400px]">
+                                <table class="w-full text-left">
+                                    <thead class="bg-gray-50 border-b border-gray-200 sticky top-0">
+                                        <tr>
+                                            <th class="px-6 py-3 text-xs font-semibold text-gray-500 uppercase">Key Prefix</th>
+                                            <th class="px-6 py-3 text-xs font-semibold text-gray-500 uppercase">Waktu Limit</th>
+                                            <th class="px-6 py-3 text-xs font-semibold text-gray-500 uppercase text-right">Reset</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="cooldown-body" class="divide-y divide-gray-200 text-sm">
+                                        <!-- JS -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB: API TESTER -->
+                <div id="tab-tester" class="tab-content">
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden flex flex-col lg:flex-row">
+                        <div class="w-full lg:w-1/3 border-r border-gray-200 p-6 bg-gray-50">
+                            <h3 class="text-lg font-semibold text-gray-800 mb-4"><i class="fa-solid fa-vial text-primary mr-2"></i> Uji API OCR</h3>
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Jenis Dokumen</label>
+                                    <select id="test-jenis" class="w-full border border-gray-300 rounded-lg p-2 text-sm focus:ring-primary focus:border-primary">
+                                        <option value="AUTO">AUTO (Otomatis)</option>
+                                        <option value="KTP">KTP</option>
+                                        <option value="NPWP">NPWP</option>
+                                        <option value="SIM">SIM</option>
+                                        <option value="KK">Kartu Keluarga (KK)</option>
+                                        <option value="PASSPORT">Passport</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Gambar Dokumen</label>
+                                    <input type="file" id="test-file" accept="image/*,application/pdf" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
+                                </div>
+                                <button onclick="runAPITest()" id="btn-test" class="w-full py-2 bg-primary text-white rounded-lg font-semibold hover:bg-primary-hover shadow-sm transition-colors mt-2">
+                                    <i class="fa-solid fa-paper-plane mr-2"></i> Kirim Request
+                                </button>
+                            </div>
+                        </div>
+                        <div class="w-full lg:w-2/3 p-0 relative">
+                            <div class="bg-gray-800 text-gray-300 px-4 py-2 text-xs font-mono flex justify-between border-b border-gray-700">
+                                <span>Response JSON</span>
+                                <span id="test-status" class="font-bold text-green-400"></span>
+                            </div>
+                            <pre id="test-response" class="p-4 h-[400px] overflow-y-auto text-sm font-mono bg-gray-900 text-green-400 m-0">Menunggu request...</pre>
+                            <div id="test-loading" style="display:none;" class="absolute inset-0 bg-gray-900/80 flex items-center justify-center text-white">
+                                <i class="fa-solid fa-circle-notch fa-spin text-4xl text-primary"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB: CONFIG -->
+                <div id="tab-config" class="tab-content">
+                    <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div class="px-6 py-4 border-b border-gray-200 bg-gray-50">
+                            <h3 class="text-lg font-semibold text-gray-800"><i class="fa-solid fa-gears text-gray-600 mr-2"></i> Konfigurasi Sistem Lainnya</h3>
+                        </div>
+                        <div class="p-6">
+                            <table class="w-full text-left">
+                                <thead class="border-b border-gray-200">
+                                    <tr>
+                                        <th class="pb-3 text-sm font-semibold text-gray-600 w-1/4">Key</th>
+                                        <th class="pb-3 text-sm font-semibold text-gray-600">Value</th>
+                                        <th class="pb-3 text-sm font-semibold text-gray-600 text-right w-24">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="config-body" class="divide-y divide-gray-100 text-sm">
+                                    <!-- JS -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-red-50 rounded-xl border border-red-200 shadow-sm p-6 mt-6 flex justify-between items-center">
+                        <div>
+                            <h3 class="text-lg font-semibold text-danger"><i class="fa-solid fa-triangle-exclamation mr-2"></i> Danger Zone</h3>
+                            <p class="text-sm text-red-700 mt-1">Hapus seluruh cache dan log secara manual. Data yang dihapus tidak bisa dikembalikan.</p>
+                        </div>
+                        <button onclick="cleanAllData()" class="px-4 py-2 bg-danger text-white rounded font-medium hover:bg-danger-hover shadow-sm"><i class="fa-solid fa-trash-can mr-2"></i> Bersihkan Semua Data</button>
+                    </div>
+                </div>
+
+            </div>
+        </main>
+    </div>
+</div>
+
+<!-- Modal File Viewer -->
+<div id="file-modal" class="fixed inset-0 bg-black/50 z-[200] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col">
+        <div class="flex justify-between items-center p-4 border-b border-gray-200 bg-gray-50 rounded-t-xl">
+            <h3 class="text-lg font-semibold text-gray-800 font-mono" id="modal-title">filename.json</h3>
+            <button onclick="closeModal()" class="text-gray-400 hover:text-gray-700 text-xl"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="flex-1 overflow-auto bg-gray-900 p-4">
+            <pre id="modal-content" class="text-sm font-mono text-green-400 m-0 break-words whitespace-pre-wrap">Loading...</pre>
+        </div>
+    </div>
+</div>
+
+<div class="toast" id="toast"><i class="fa-solid fa-circle-check mr-2"></i> <span id="toast-msg">Berhasil!</span></div>
+
+<script>
+    let token = localStorage.getItem('ocr_master_token') || '';
+    let sysConfig = {};
+    let activeFileType = 'cache';
+    let fileData = { cache: [], logs: [] };
+    let apiUsageData = {};
+    
+    if (token) loadData();
+
+    function login() {
+        token = document.getElementById('master-token').value;
+        localStorage.setItem('ocr_master_token', token);
+        loadData();
+    }
+
+    function logout() {
+        localStorage.removeItem('ocr_master_token');
+        token = '';
+        document.getElementById('login-section').style.display = 'flex';
+        document.getElementById('dashboard-section').style.display = 'none';
+    }
+
+    async function fetchAPI(endpoint, method = 'GET', body = null) {
+        const headers = { 'X-API-Key': token };
+        if (body && !(body instanceof FormData)) headers['Content-Type'] = 'application/json';
+        
+        const opts = { method, headers };
+        if (body) opts.body = (body instanceof FormData) ? body : JSON.stringify(body);
+
+        try {
+            const res = await fetch(endpoint, opts);
+            if (res.status === 401) {
+                alert('Token tidak valid / Ditolak!');
+                logout();
+                return null;
+            }
+            return await res.json();
+        } catch (e) {
+            console.error(e);
+            return null;
+        }
+    }
+
+    function switchTab(tabId) {
+        document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+        document.querySelectorAll('.nav-item').forEach(el => {
+            el.classList.remove('active', 'border-primary', 'font-semibold', 'bg-gray-50');
+            el.classList.add('border-transparent');
+        });
+        
+        document.getElementById(`tab-${tabId}`).classList.add('active');
+        const nav = document.getElementById(`nav-${tabId}`);
+        nav.classList.add('active', 'border-l-4', 'border-primary', 'font-semibold', 'bg-gray-50');
+        
+        const titles = {
+            'dashboard': 'Dashboard Overview',
+            'keys': 'Gemini Keys Management',
+            'files': 'File Explorer',
+            'security': 'Security & Rate Limits',
+            'tester': 'Interactive API Tester',
+            'config': 'System Configuration'
+        };
+        document.getElementById('page-title').innerText = titles[tabId];
+    }
+
+    async function loadData() {
+        // Load Stats & Config
+        const data = await fetchAPI('/api/admin/stats');
+        if (!data) return;
+
+        document.getElementById('login-section').style.display = 'none';
+        document.getElementById('dashboard-section').style.display = 'flex';
+
+        // Update Dashboard Stats
+        document.getElementById('stat-success').innerText = data.stats.total_success_ocr;
+        document.getElementById('stat-ratelimit').innerText = data.stats.active_ratelimits;
+        document.getElementById('stat-cache').innerText = data.stats.cache_size_mb + ' MB';
+
+        sysConfig = data.config;
+        // Load Files List
+        const filesData = await fetchAPI('/api/admin/files');
+        if (filesData) {
+            fileData.cache = filesData.cache.sort((a,b) => b.mtime - a.mtime);
+            fileData.logs = filesData.logs.sort((a,b) => b.mtime - a.mtime);
+            loadFileTable(activeFileType);
+            extractSecurityData();
+        }
+
+        // Load API Usage (dengan cache-buster agar selalu up-to-date)
+        const usageRes = await fetchAPI('/api/admin/files/logs/api_usage.json?t=' + Date.now());
+        if (usageRes && usageRes.status !== 'error') {
+            apiUsageData = usageRes;
+        }
+        
+        renderGeminiKeysUI();
+        renderConfigUI();
+        renderChart(currentChartPeriod);
+    }
+
+    /* === GEMINI KEYS MANAGEMENT === */
+    let keysArray = [];
+    
+    let apiChartInstance = null;
+    let currentChartPeriod = '24h';
+
+    function renderChart(period = '24h') {
+        currentChartPeriod = period;
+        
+        const btn24h = document.getElementById('btn-chart-24h');
+        const btn7d = document.getElementById('btn-chart-7d');
+        if(btn24h && btn7d) {
+            btn24h.className = period === '24h' ? "px-4 py-1.5 text-sm font-medium rounded-md bg-white shadow-sm text-gray-800" : "px-4 py-1.5 text-sm font-medium rounded-md text-gray-500 hover:text-gray-700";
+            btn7d.className = period === '7d' ? "px-4 py-1.5 text-sm font-medium rounded-md bg-white shadow-sm text-gray-800" : "px-4 py-1.5 text-sm font-medium rounded-md text-gray-500 hover:text-gray-700";
+        }
+
+        const canvas = document.getElementById('apiUsageChart');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (apiChartInstance) {
+            apiChartInstance.destroy();
+        }
+
+        const labels = [];
+        const dataSuccess = [];
+        const dataFailed = [];
+
+        // Determine time range
+        const now = new Date();
+        const numPoints = period === '24h' ? 24 : 7;
+        
+        for (let i = numPoints - 1; i >= 0; i--) {
+            let labelStr = '';
+            let totalS = 0;
+            let totalF = 0;
+
+            if (period === '24h') {
+                const d = new Date(now.getTime() - (i * 3600 * 1000));
+                const yyyy = d.getFullYear();
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                const dd = String(d.getDate()).padStart(2, '0');
+                const hh = String(d.getHours()).padStart(2, '0');
+                const keyTime = `${yyyy}-${mm}-${dd} ${hh}:00`;
+                labelStr = `${hh}:00`;
+
+                if (apiUsageData[keyTime]) {
+                    Object.values(apiUsageData[keyTime]).forEach(k => {
+                        totalS += k.success || 0;
+                        totalF += k.failed || 0;
+                    });
+                }
+            } else {
+                // 7 days (aggregate all hours in that day)
+                const d = new Date(now.getTime() - (i * 24 * 3600 * 1000));
+                const yyyy = d.getFullYear();
+                const mm = String(d.getMonth() + 1).padStart(2, '0');
+                const dd = String(d.getDate()).padStart(2, '0');
+                const datePrefix = `${yyyy}-${mm}-${dd}`;
+                labelStr = `${dd}/${mm}`;
+
+                Object.keys(apiUsageData).forEach(timeKey => {
+                    if (timeKey.startsWith(datePrefix)) {
+                        Object.values(apiUsageData[timeKey]).forEach(k => {
+                            totalS += k.success || 0;
+                            totalF += k.failed || 0;
+                        });
+                    }
+                });
+            }
+
+            labels.push(labelStr);
+            dataSuccess.push(totalS);
+            dataFailed.push(totalF);
+        }
+
+        apiChartInstance = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'Sukses',
+                        data: dataSuccess,
+                        backgroundColor: '#10b981',
+                        borderRadius: 4
+                    },
+                    {
+                        label: 'Gagal / Limit',
+                        data: dataFailed,
+                        backgroundColor: '#ef4444',
+                        borderRadius: 4
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { stacked: true, grid: { display: false } },
+                    y: { stacked: true, beginAtZero: true, border: { display: false }, ticks: { precision: 0 } }
+                },
+                plugins: {
+                    legend: { position: 'top', align: 'end' }
+                }
+            }
+        });
+    }
+
+    function renderGeminiKeysUI() {
+        const keysStr = sysConfig['GEMINI_KEYS'] || '';
+        keysArray = keysStr.split(',').map(k => k.trim()).filter(k => k.length > 0);
+        if (keysArray.length === 0) keysArray = ['']; // at least one input
+        drawKeysList();
+    }
+    
+    function drawKeysList() {
+        const ul = document.getElementById('gemini-keys-list');
+        ul.innerHTML = '';
+        
+        // Sum total usage for all months for preview
+        const getKeyStats = (keyStr) => {
+            let success = 0, failed = 0;
+            Object.values(apiUsageData).forEach(monthData => {
+                if(monthData[keyStr]) {
+                    success += monthData[keyStr].success || 0;
+                    failed += monthData[keyStr].failed || 0;
+                }
+            });
+            return {success, failed};
+        };
+
+        keysArray.forEach((key, index) => {
+            const stats = getKeyStats(key);
+            let statsHtml = '';
+            if (key !== '') {
+                statsHtml = `
+                <div class="flex items-center space-x-3 text-xs text-gray-500 mr-4">
+                    <span class="flex items-center text-green-600 font-medium" title="Berhasil"><i class="fa-solid fa-check-circle mr-1"></i> ${stats.success}</span>
+                    <span class="flex items-center text-red-500 font-medium" title="Gagal/Limit"><i class="fa-solid fa-times-circle mr-1"></i> ${stats.failed}</span>
+                </div>`;
+            }
+
+            const li = document.createElement('li');
+            li.className = "flex items-center gap-2 bg-white p-2 rounded-lg border border-gray-200 shadow-sm";
+            li.innerHTML = `
+                <div class="flex-1 relative flex items-center">
+                    <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400">
+                        <i class="fa-solid fa-key"></i>
+                    </div>
+                    <input type="text" class="key-input w-full pl-10 pr-4 py-2 border-0 bg-transparent text-sm focus:ring-0 font-mono" value="${key}" placeholder="AIzaSy..." onchange="keysArray[${index}]=this.value">
+                </div>
+                ${statsHtml}
+                <button onclick="removeGeminiKey(${index})" class="p-2.5 text-danger bg-red-50 hover:bg-red-100 rounded-lg transition-colors border border-red-200" title="Hapus Key">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            `;
+            ul.appendChild(li);
+        });
+    }
+
+    function addGeminiKeyUI() {
+        keysArray.push('');
+        drawKeysList();
+    }
+
+    function removeGeminiKey(idx) {
+        if (keysArray.length <= 1) {
+            keysArray[0] = '';
+        } else {
+            keysArray.splice(idx, 1);
+        }
+        drawKeysList();
+    }
+
+    async function saveGeminiKeys() {
+        // Collect from DOM directly to ensure latest edits are caught
+        const inputs = document.querySelectorAll('.key-input');
+        let finalKeys = [];
+        inputs.forEach(inp => {
+            if (inp.value.trim().length > 0) finalKeys.push(inp.value.trim());
+        });
+        
+        const value = finalKeys.join(',');
+        const res = await fetchAPI('/api/admin/config', 'POST', { key: 'GEMINI_KEYS', value });
+        if (res && res.status === 'success') {
+            showToast('Gemini Keys berhasil di-update!');
+            sysConfig['GEMINI_KEYS'] = value;
+        } else {
+            showToast('Gagal update keys', true);
+        }
+    }
+
+    /* === FILE MANAGER === */
+    function formatBytes(bytes) {
+        if(bytes == 0) return '0 Bytes';
+        const k = 1024, dm = 2, sizes = ['Bytes', 'KB', 'MB', 'GB'], i = Math.floor(Math.log(bytes) / Math.log(k));
+        return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+    }
+    
+    function formatDate(ts) {
+        return new Date(ts * 1000).toLocaleString('id-ID');
+    }
+
+    function loadFileTable(type) {
+        activeFileType = type;
+        const btnCache = document.getElementById('btn-show-cache');
+        const btnLogs = document.getElementById('btn-show-logs');
+        
+        if (type === 'cache') {
+            btnCache.className = "flex-1 py-3 bg-white border-2 border-primary text-primary rounded-xl font-semibold shadow-sm";
+            btnLogs.className = "flex-1 py-3 bg-white border-2 border-transparent text-gray-600 hover:border-gray-300 rounded-xl font-semibold shadow-sm transition-colors";
+        } else {
+            btnLogs.className = "flex-1 py-3 bg-white border-2 border-primary text-primary rounded-xl font-semibold shadow-sm";
+            btnCache.className = "flex-1 py-3 bg-white border-2 border-transparent text-gray-600 hover:border-gray-300 rounded-xl font-semibold shadow-sm transition-colors";
+        }
+
+        const tbody = document.getElementById('file-list-body');
+        tbody.innerHTML = '';
+        
+        const files = fileData[type] || [];
+        if (files.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="4" class="px-6 py-8 text-center text-gray-500 italic">Folder kosong</td></tr>`;
+            return;
+        }
+
+        files.forEach(f => {
+            const tr = document.createElement('tr');
+            tr.className = "hover:bg-blue-50 transition-colors";
+            tr.innerHTML = `
+                <td class="px-6 py-3 font-mono text-gray-700">${f.name}</td>
+                <td class="px-6 py-3 text-gray-600">${formatBytes(f.size)}</td>
+                <td class="px-6 py-3 text-gray-600">${formatDate(f.mtime)}</td>
+                <td class="px-6 py-3 text-right">
+                    <button onclick="viewFile('${type}', '${f.name}')" class="text-primary hover:text-primary-hover px-2" title="Lihat Isi"><i class="fa-solid fa-eye"></i></button>
+                    <button onclick="deleteFile('${type}', '${f.name}')" class="text-danger hover:text-danger-hover px-2" title="Hapus"><i class="fa-solid fa-trash"></i></button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    async function viewFile(type, name) {
+        document.getElementById('modal-title').innerText = `${type}/` + name;
+        document.getElementById('modal-content').innerText = "Loading...";
+        document.getElementById('file-modal').style.display = 'flex';
+        
+        const res = await fetchAPI(`/api/admin/files/${type}/${name}`);
+        if (res) {
+            document.getElementById('modal-content').innerText = JSON.stringify(res, null, 2);
+        } else {
+            document.getElementById('modal-content').innerText = "Error load file.";
+        }
+    }
+
+    function closeModal() {
+        document.getElementById('file-modal').style.display = 'none';
+    }
+
+    async function deleteFile(type, name) {
+        if (!confirm(`Hapus file ${name}?`)) return;
+        const res = await fetchAPI(`/api/admin/files/${type}/${name}`, 'DELETE');
+        if (res && res.status === 'success') {
+            showToast('File dihapus');
+            loadData(); // reload all
+        }
+    }
+
+    /* === SECURITY & RATE LIMIT === */
+    async function extractSecurityData() {
+        // To get rate limits and cooldowns, we can just fetch the specific logs
+        const rlBody = document.getElementById('ratelimit-body');
+        const cdBody = document.getElementById('cooldown-body');
+        rlBody.innerHTML = ''; cdBody.innerHTML = '';
+
+        // Rate Limit
+        const rlData = await fetchAPI(`/api/admin/files/logs/ratelimit.json`);
+        if (rlData && typeof rlData === 'object' && !rlData.status) { // if status error it means file not found
+            const keys = Object.keys(rlData);
+            if (keys.length === 0) {
+                rlBody.innerHTML = `<tr><td colspan="2" class="px-6 py-4 text-center text-gray-500 italic">Tidak ada IP yang terblokir</td></tr>`;
+            } else {
+                keys.forEach(ip => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td class="px-6 py-3 font-mono text-gray-700">${ip}</td>
+                        <td class="px-6 py-3 text-right">
+                            <button onclick="deleteRateLimit('${ip}')" class="text-xs px-3 py-1 bg-gray-100 hover:bg-red-100 text-danger rounded border border-gray-200 hover:border-red-300">Unblock IP</button>
+                        </td>
+                    `;
+                    rlBody.appendChild(tr);
+                });
+            }
+        } else {
+            rlBody.innerHTML = `<tr><td colspan="2" class="px-6 py-4 text-center text-gray-500 italic">File ratelimit.json kosong/tidak ada</td></tr>`;
+        }
+
+        // Cooldown
+        const cdData = await fetchAPI(`/api/admin/files/logs/cooldown_keys.log`);
+        if (cdData && typeof cdData === 'object' && !cdData.status) {
+            const keys = Object.keys(cdData);
+            if (keys.length === 0) {
+                cdBody.innerHTML = `<tr><td colspan="3" class="px-6 py-4 text-center text-gray-500 italic">Tidak ada key yang sedang cooldown</td></tr>`;
+            } else {
+                const now = Math.floor(Date.now() / 1000);
+                keys.forEach(key => {
+                    const ts = cdData[key];
+                    const diff = Math.max(0, 3600 - (now - ts)); // approx 1 hr
+                    const minLeft = Math.ceil(diff / 60);
+                    
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td class="px-6 py-3 font-mono text-gray-700">${key.substring(0,15)}...</td>
+                        <td class="px-6 py-3 text-orange-600 text-xs font-semibold">${minLeft} Menit lagi</td>
+                        <td class="px-6 py-3 text-right">
+                            <button onclick="deleteCooldown('${key}')" class="text-xs px-3 py-1 bg-gray-100 hover:bg-green-100 text-green-600 rounded border border-gray-200 hover:border-green-300">Reset Cooldown</button>
+                        </td>
+                    `;
+                    cdBody.appendChild(tr);
+                });
+            }
+        } else {
+            cdBody.innerHTML = `<tr><td colspan="3" class="px-6 py-4 text-center text-gray-500 italic">File cooldown_keys.log kosong/tidak ada</td></tr>`;
+        }
+    }
+
+    async function deleteRateLimit(ip) {
+        if (!confirm(`Unblock IP: ${ip}?`)) return;
+        const res = await fetchAPI(`/api/admin/ratelimit/${ip}`, 'DELETE');
+        if (res && res.status === 'success') { showToast('IP Unblocked'); extractSecurityData(); }
+    }
+    
+    async function deleteCooldown(key) {
+        if (!confirm(`Reset cooldown untuk key ini?`)) return;
+        const res = await fetchAPI(`/api/admin/cooldown/${key}`, 'DELETE');
+        if (res && res.status === 'success') { showToast('Cooldown direset'); extractSecurityData(); }
+    }
+
+    /* === OTHER CONFIG === */
+    function renderConfigUI() {
+        const tbody = document.getElementById('config-body');
+        tbody.innerHTML = '';
+        for (const [key, value] of Object.entries(sysConfig)) {
+            if (key === 'API_MASTER_TOKEN' || key === 'GEMINI_KEYS') continue;
+            
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td class="py-2 pr-4 font-mono text-gray-600">${key}</td>
+                <td class="py-2 pr-4">
+                    <input type="text" id="env-${key}" value="${value}" class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:ring-primary focus:border-primary">
+                </td>
+                <td class="py-2 text-right">
+                    <button onclick="updateSingleEnv('${key}')" class="px-3 py-1.5 bg-gray-800 text-white rounded text-xs hover:bg-gray-700 shadow-sm"><i class="fa-solid fa-check"></i> Save</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+        }
+    }
+
+    async function updateSingleEnv(key) {
+        const value = document.getElementById(`env-${key}`).value;
+        const res = await fetchAPI('/api/admin/config', 'POST', { key, value });
+        if (res && res.status === 'success') {
+            showToast(key + ' disimpan!');
+        }
+    }
+
+    async function cleanAllData() {
+        if (!confirm('AWAS: Apakah Anda yakin ingin MENGHAPUS SEMUA CACHE DAN LOGS? Aksi ini tidak dapat dibatalkan.')) return;
+        const res = await fetchAPI('/api/admin/clean', 'POST');
+        if (res && res.status === 'success') {
+            showToast('Semua data dibersihkan!');
+            loadData();
+        }
+    }
+
+    /* === API TESTER === */
+    async function runAPITest() {
+        const type = document.getElementById('test-jenis').value;
+        const fileInput = document.getElementById('test-file');
+        
+        if (fileInput.files.length === 0) {
+            alert('Pilih gambar dokumen terlebih dahulu!');
+            return;
+        }
+
+        const file = fileInput.files[0];
+        const reader = new FileReader();
+        
+        reader.onload = async function(e) {
+            let base64 = e.target.result;
+            // pisahkan header base64 mime type
+            base64 = base64.split(',')[1];
+            
+            const payload = {
+                dokumen_base64: base64,
+                mime_type: file.type
+            };
+
+            document.getElementById('test-loading').style.display = 'flex';
+            document.getElementById('test-response').innerText = '';
+            document.getElementById('test-status').innerText = 'Processing...';
+            document.getElementById('test-status').className = 'font-bold text-yellow-400';
+
+            const startTime = Date.now();
+            const res = await fetchAPI(`/ocr/${type}`, 'POST', payload);
+            const endTime = Date.now();
+            
+            document.getElementById('test-loading').style.display = 'none';
+            
+            if (res) {
+                document.getElementById('test-response').innerText = JSON.stringify(res, null, 2);
+                document.getElementById('test-status').innerText = `${res.status ? res.status.toUpperCase() : 'OK'} (${endTime - startTime}ms)`;
+                document.getElementById('test-status').className = res.status === 'success' ? 'font-bold text-green-400' : 'font-bold text-red-400';
+            } else {
+                document.getElementById('test-response').innerText = "Network Error or Unauthorized";
+                document.getElementById('test-status').innerText = 'ERROR';
+                document.getElementById('test-status').className = 'font-bold text-red-400';
+            }
+        };
+        
+        reader.readAsDataURL(file);
+    }
+
+    /* === UTILS === */
+    function showToast(msg, isError = false) {
+        const toast = document.getElementById('toast');
+        document.getElementById('toast-msg').innerText = msg;
+        if (isError) {
+            toast.classList.add('error');
+            toast.innerHTML = '<i class="fa-solid fa-circle-xmark mr-2"></i> <span id="toast-msg">'+msg+'</span>';
+        } else {
+            toast.classList.remove('error');
+            toast.innerHTML = '<i class="fa-solid fa-circle-check mr-2"></i> <span id="toast-msg">'+msg+'</span>';
+        }
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 3000);
+    }
+</script>
+</body>
+</html>
