@@ -44,7 +44,8 @@ class OCRProcessor
         ];
 
         try {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=" . $key;
+            $model = $_ENV['GEMINI_MODEL'] ?? 'gemini-3.1-flash-lite';
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key=" . $key;
             $response = $client->post($url, [
                 'json' => $body,
                 'headers' => [

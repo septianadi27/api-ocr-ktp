@@ -460,6 +460,54 @@ tailwind.config = {
                             </table>
                         </div>
                     </div>
+
+                    <div class="bg-blue-50 rounded-xl border border-blue-200 shadow-sm p-6 mt-6">
+                        <h3 class="text-lg font-semibold text-blue-800 mb-4"><i class="fa-solid fa-circle-info mr-2"></i> Detail Model Gemini</h3>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-sm text-blue-900">
+                                <thead>
+                                    <tr class="border-b border-blue-200">
+                                        <th class="py-2 pr-4 font-semibold">Model</th>
+                                        <th class="py-2 pr-4 font-semibold">Batas RPM</th>
+                                        <th class="py-2 pr-4 font-semibold">Batas TPM</th>
+                                        <th class="py-2 font-semibold">Batas RPD</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-blue-100">
+                                    <tr>
+                                        <td class="py-2 pr-4 font-medium">Gemini 2.5 Flash</td>
+                                        <td class="py-2 pr-4">5</td>
+                                        <td class="py-2 pr-4">250K</td>
+                                        <td class="py-2">20</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="py-2 pr-4 font-medium">Gemini 2.5 Flash Lite</td>
+                                        <td class="py-2 pr-4">10</td>
+                                        <td class="py-2 pr-4">250K</td>
+                                        <td class="py-2">20</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="py-2 pr-4 font-medium">Gemini 3 Flash</td>
+                                        <td class="py-2 pr-4">5</td>
+                                        <td class="py-2 pr-4">250K</td>
+                                        <td class="py-2">20</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="py-2 pr-4 font-medium">Gemini 3.1 Flash Lite</td>
+                                        <td class="py-2 pr-4">15</td>
+                                        <td class="py-2 pr-4">250K</td>
+                                        <td class="py-2">500</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="py-2 pr-4 font-medium">Gemini 3.5 Flash</td>
+                                        <td class="py-2 pr-4">5</td>
+                                        <td class="py-2 pr-4">250K</td>
+                                        <td class="py-2">20</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                     
                     <div class="bg-red-50 rounded-xl border border-red-200 shadow-sm p-6 mt-6 flex justify-between items-center">
                         <div>
@@ -1437,12 +1485,30 @@ tailwind.config = {
         tbody.innerHTML = '';
         for (const [key, value] of Object.entries(sysConfig)) {
             if (key === 'API_MASTER_TOKEN' || key === 'GEMINI_KEYS') continue;
-            
+            let inputElement = '';
+            if (key === 'GEMINI_MODEL') {
+                const models = [
+                    {val: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash'},
+                    {val: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite'},
+                    {val: 'gemini-3.0-flash', label: 'Gemini 3 Flash'},
+                    {val: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite'},
+                    {val: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash'}
+                ];
+                inputElement = `<select id="env-${key}" class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:ring-primary focus:border-primary">`;
+                models.forEach(m => {
+                    const sel = (value === m.val || value === m.label) ? 'selected' : '';
+                    inputElement += `<option value="${m.val}" ${sel}>${m.label}</option>`;
+                });
+                inputElement += `</select>`;
+            } else {
+                inputElement = `<input type="text" id="env-${key}" value="${value}" class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:ring-primary focus:border-primary">`;
+            }
+
             const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td class="py-2 pr-4 font-mono text-gray-600">${key}</td>
                 <td class="py-2 pr-4">
-                    <input type="text" id="env-${key}" value="${value}" class="w-full px-3 py-1.5 border border-gray-300 rounded text-sm focus:ring-primary focus:border-primary">
+                    ${inputElement}
                 </td>
                 <td class="py-2 text-right">
                     <button onclick="updateSingleEnv('${key}')" class="px-3 py-1.5 bg-gray-800 text-white rounded text-xs hover:bg-gray-700 shadow-sm"><i class="fa-solid fa-check"></i> Save</button>
