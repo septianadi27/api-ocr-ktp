@@ -10,8 +10,9 @@ API ringan dan *stateless* untuk ekstraksi data dokumen identitas menggunakan Go
 * **Multi-Key Fallback:** Rotasi otomatis API Key (metode *Round Robin*) jika salah satu key terkena limit (429).
 * **Smart Caching:** Menyimpan hasil berdasarkan *hash* gambar (TTL 7 hari) untuk menghemat kuota AI dan mempercepat response.
 * **Stateless & Self-Cleaning:** Menggunakan file sistem lokal untuk *logging* dan *caching* tanpa database, dilengkapi pembersihan otomatis log akses (>30 hari) dan cache (>7 hari) tanpa *Cronjob*.
+* **Client Management & Quota:** Mendukung pembuatan banyak Client Token dengan konfigurasi Rate Limit dan Kuota Bulanan yang independen.
 * **Security & Rate Limiting:** Dilengkapi dengan pembatasan akses (*Rate Limiting*) terpusat, pengamanan *header*, serta filter CORS.
-* **Admin Dashboard:** Antarmuka visual (GUI) modern di rute `/admin` untuk memonitor statistik, IP *ratelimit*, memodifikasi konfigurasi, serta manajemen *cache*.
+* **Admin Dashboard:** Antarmuka visual (GUI) modern di rute `/admin` untuk memonitor statistik, IP *ratelimit*, memodifikasi konfigurasi, serta manajemen *cache* dan *Riwayat AI*.
 
 ## 🛠 Tech Stack
 
@@ -99,10 +100,12 @@ Selain mengedit `.env` secara manual, Anda dapat memonitor serta mengonfigurasi 
 2. Masukkan **API Master Token** (sesuai konfigurasi `.env`) untuk *login*.
 3. Pada halaman *dashboard*, Anda akan menemukan beberapa tab menu berikut:
    - **📊 Dashboard:** Ringkasan statistik utama API. Menampilkan metrik seperti Total Sukses OCR, daftar IP yang sedang diblokir, total ukuran *cache*, serta grafik visual penggunaan API selama 24 jam atau 7 hari terakhir.
+   - **👥 Client Management:** Mengelola berbagai akun Klien (Client). Membuat *Client Token* unik yang bisa digunakan pengguna lain untuk mengakses API, serta menetapkan limit permintaan (rate limit) individu dan membatasi kuota sukses OCR bulanan tiap Klien.
    - **🔑 Gemini Keys:** Manajemen *Multi-Key* untuk Google Gemini. Anda dapat menambah atau menghapus API Key secara *real-time*. Mendukung *Round Robin* (otomatis beralih ke key lain jika salah satunya terkena limit).
-   - **📁 File Manager:** Mengelola media penyimpanan bawaan aplikasi tanpa *database*. Terdiri dari peninjauan **Cache OCR** (hasil ekstraksi OCR) dan **System Logs**. Anda dapat membuka isi file JSON, melihat tanggal, maupun menghapusnya satu per satu.
+   - **📁 File Manager:** Mengelola media penyimpanan bawaan aplikasi tanpa *database*. Terdiri dari peninjauan **Cache OCR** (hasil ekstraksi OCR) dan **System Logs** (termasuk .jsonl). Anda dapat membuka file, melihat isinya dengan preview cantik, melihat tanggal, maupun menghapusnya satu per satu.
    - **🛡️ Security:** Memantau perlindungan *Rate Limit* & *Cooldown*. Anda bisa melihat IP Address klien mana yang sementara diblokir, serta API Key mana yang sedang diistirahatkan (cooldown). Menyediakan juga tombol untuk melakukan pemutihan/reset secara manual.
-   - **🧪 API Tester:** Fitur interaktif untuk menguji langsung API OCR Anda. Anda dapat mengunggah gambar/PDF dari komputer Anda, memilih *Jenis Dokumen*, dan melihat *response* JSON hasil ekstraksi asli di layar yang sama.
+   - **🧪 API Tester:** Fitur interaktif untuk menguji langsung API OCR Anda. Anda dapat mengunggah dokumen dan melihat *response* secara utuh. Tersedia juga opsi *Auth Sandbox* untuk melakukan pengetesan menggunakan token Klien (Client) spesifik.
+   - **🕒 Riwayat AI:** Mencatat 100 interaksi Request dan Response terakhir antara API dan AI Gemini. Anda dapat melihat secara komprehensif apa *Payload/Prompt* yang dikirim, nama Klien yang meminta, dan respons penuh dari AI.
    - **⚙️ Config:** Pengaturan fleksibel untuk memodifikasi variabel sistem `.env` secara langsung. Beberapa konfigurasi yang dapat Anda ubah meliputi:
      * `RATE_LIMIT_PER_MINUTE`: Mengatur jumlah maksimal akses yang diizinkan per alamat IP dalam rentang waktu satu menit (berguna menahan *spam* API).
      * `ALLOWED_CORS_ORIGINS`: Menentukan daftar URL atau *domain* mana saja yang diizinkan berinteraksi dengan API ini dari sisi *browser* klien, dipisah dengan tanda koma (mencegah *Cross-Origin Error*).
@@ -115,7 +118,7 @@ Selain mengedit `.env` secara manual, Anda dapat memonitor serta mengonfigurasi 
 
 * **URL:** `POST /ocr/{jenis_dokumen}`
 * **Variasi Endpoint:** `/ocr/ktp`, `/ocr/npwp`, `/ocr/sim`, `/ocr/kk`, `/ocr/passport`, `/ocr/auto`
-* **Header Wajib:** `X-API-Key: {API_MASTER_TOKEN}`
+* **Header Wajib:** `X-API-Key: {API_MASTER_TOKEN}` atau `{CLIENT_TOKEN}`
 
 ### Cara Mengirim Request (Contoh cURL)
 

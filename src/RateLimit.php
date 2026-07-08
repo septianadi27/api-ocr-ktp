@@ -19,11 +19,22 @@ class RateLimit implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        $ip = $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown';
-        
-        $safeIp = preg_replace('/[^a-zA-Z0-9\.]/', '_', $ip);
+        // Determine rate limit key and limit value
+        $clientInfo = $request->getAttribute('client_info');
+        $clientToken = $request->getAttribute('client_token');
+
+        if ($clientInfo && $clientToken) {
+            // Client token: rate limit by token, use client-specific limit
+            $rateLimitKey = 'cli_' . substr($clientToken, 0, 16);
+            $limit = (int)($clientInfo['rate_limit'] ?? (int)($_ENV['RATE_LIMIT_PER_MINUTE'] ?? 60));
+        } else {
+            // Master or other: rate limit by IP
+            $ip = $request->getServerParams()['REMOTE_ADDR'] ?? 'unknown';
+            $rateLimitKey = preg_replace('/[^a-zA-Z0-9\.]/', '_', $ip);
+            $limit = (int)($_ENV['RATE_LIMIT_PER_MINUTE'] ?? 60);
+        }
+
         $minute = date('Y-m-d_H-i');
-        $limit = (int)($_ENV['RATE_LIMIT_PER_MINUTE'] ?? 60);
 
         $logFile = __DIR__ . "/../logs/ratelimit.json";
         $count = 1;
@@ -34,16 +45,16 @@ class RateLimit implements MiddlewareInterface
             $data = $content ? (json_decode($content, true) ?? []) : [];
 
             // Garbage collection for old minutes to keep JSON tiny
-            foreach ($data as $ipKey => $ipData) {
-                if (($ipData['minute'] ?? '') !== $minute) {
-                    unset($data[$ipKey]);
+            foreach ($data as $key => $keyData) {
+                if (($keyData['minute'] ?? '') !== $minute) {
+                    unset($data[$key]);
                 }
             }
 
-            $count = ($data[$safeIp]['minute'] ?? '') === $minute ? ($data[$safeIp]['count'] ?? 0) + 1 : 1;
+            $count = ($data[$rateLimitKey]['minute'] ?? '') === $minute ? ($data[$rateLimitKey]['count'] ?? 0) + 1 : 1;
             
             if ($count <= $limit) {
-                $data[$safeIp] = ['minute' => $minute, 'count' => $count];
+                $data[$rateLimitKey] = ['minute' => $minute, 'count' => $count];
                 ftruncate($fp, 0);
                 rewind($fp);
                 fwrite($fp, json_encode($data));
@@ -67,3 +78,4 @@ class RateLimit implements MiddlewareInterface
         return $handler->handle($request);
     }
 }
+

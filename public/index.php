@@ -47,6 +47,13 @@ $app->post('/ocr/{jenis_dokumen}', function (Request $request, Response $respons
         return $response->withHeader('Content-Type', 'application/json')->withStatus(400);
     }
 
+    // Resolve client info if authenticated via client token
+    $clientName = '';
+    $clientInfo = $request->getAttribute('client_info');
+    if ($clientInfo) {
+        $clientName = $clientInfo['name'] ?? 'unknown_client';
+    }
+
     // 1. Self Cleaning (Run probabilistically or directly)
     Utils::cleanCache(__DIR__ . '/../cache', 7);
     Utils::cleanLogs(__DIR__ . '/../logs', 30);
@@ -104,6 +111,7 @@ $app->post('/ocr/{jenis_dokumen}', function (Request $request, Response $respons
     $hash = md5($base64 . $jenis_dokumen);
     $cacheFile = __DIR__ . '/../cache/' . $hash . '.json';
     if (file_exists($cacheFile)) {
+        Utils::logApiUsage('CACHE', true, $jenis_dokumen, $clientName);
         $cachedData = file_get_contents($cacheFile);
         $response->getBody()->write($cachedData);
         return $response->withHeader('Content-Type', 'application/json');
@@ -111,7 +119,7 @@ $app->post('/ocr/{jenis_dokumen}', function (Request $request, Response $respons
 
     // 6. OCR Process
     try {
-        $aiResult = OCRProcessor::process($base64, $mimeType, $jenis_dokumen);
+        $aiResult = OCRProcessor::process($base64, $mimeType, $jenis_dokumen, 0, $clientName);
         
         // 7. Validation and Sanitization
         $sanitizedData = Validator::sanitize($aiResult, $jenis_dokumen);
@@ -144,7 +152,10 @@ $app->options('/{routes:.+}', function ($request, $response, $args) {
     return $response;
 });
 
+// ================================================================
 // ADMIN ROUTES
+// ================================================================
+
 $app->get('/admin', function (Request $request, Response $response, $args) {
     $html = file_get_contents(__DIR__ . '/admin.html');
     $response->getBody()->write($html);
@@ -174,12 +185,22 @@ $app->post('/api/admin/config', function (Request $request, Response $response, 
         $response->getBody()->write(json_encode(['status' => 'error', 'message' => 'Key is required']));
         return $response->withHeader('Content-Type', 'application/json')->withStatus(400);
     }
+
+    // Get old value for audit
+    $oldEnv = Utils::getEnv(__DIR__ . '/../.env');
+    $oldValue = $oldEnv[$key] ?? '(not set)';
     
     $success = Utils::updateEnv(__DIR__ . '/../.env', $key, $value);
     
     // Reload dotenv
     $dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/../');
     $dotenv->safeLoad();
+
+    // Audit log
+    $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    $displayValue = ($key === 'API_MASTER_TOKEN' || $key === 'GEMINI_KEYS') ? '***' : $value;
+    $displayOld = ($key === 'API_MASTER_TOKEN' || $key === 'GEMINI_KEYS') ? '***' : $oldValue;
+    Utils::logAudit('config_update', "'{$key}' diubah dari '{$displayOld}' ke '{$displayValue}'", $ip);
 
     $response->getBody()->write(json_encode(['status' => $success ? 'success' : 'error']));
     return $response->withHeader('Content-Type', 'application/json');
@@ -192,6 +213,10 @@ $app->post('/api/admin/clean', function (Request $request, Response $response, $
     // reset ratelimit.json
     @unlink(__DIR__ . '/../logs/ratelimit.json');
     
+    // Audit log
+    $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    Utils::logAudit('force_clean', 'Semua cache dan log dihapus (Danger Zone)', $ip);
+
     $response->getBody()->write(json_encode(['status' => 'success']));
     return $response->withHeader('Content-Type', 'application/json');
 });
@@ -234,6 +259,11 @@ $app->delete('/api/admin/files/{type}/{filename}', function (Request $request, R
     
     if (file_exists($filePath)) {
         @unlink($filePath);
+
+        // Audit log
+        $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+        Utils::logAudit('file_delete', "File '{$type}/{$filename}' dihapus", $ip);
+
         $response->getBody()->write(json_encode(['status' => 'success']));
         return $response->withHeader('Content-Type', 'application/json');
     }
@@ -259,6 +289,11 @@ $app->delete('/api/admin/ratelimit/{ip}', function (Request $request, Response $
         }
         fclose($fp);
     }
+
+    // Audit log
+    $reqIp = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    Utils::logAudit('ratelimit_unblock', "IP '{$ip}' di-unblock dari rate limit", $reqIp);
+
     $response->getBody()->write(json_encode(['status' => 'success']));
     return $response->withHeader('Content-Type', 'application/json');
 });
@@ -280,8 +315,224 @@ $app->delete('/api/admin/cooldown/{key}', function (Request $request, Response $
         }
         fclose($fp);
     }
+
+    // Audit log
+    $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    Utils::logAudit('cooldown_reset', "Cooldown key '" . substr($key, 0, 15) . "...' direset", $ip);
+
     $response->getBody()->write(json_encode(['status' => 'success']));
     return $response->withHeader('Content-Type', 'application/json');
+});
+
+// ================================================================
+// CLIENT MANAGEMENT ROUTES
+// ================================================================
+
+$app->get('/api/admin/clients', function (Request $request, Response $response, $args) {
+    $clients = Utils::getClients();
+    $response->getBody()->write(json_encode(['status' => 'success', 'clients' => $clients]));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+$app->post('/api/admin/clients', function (Request $request, Response $response, $args) {
+    $body = json_decode($request->getBody()->getContents(), true);
+    $name = $body['name'] ?? '';
+    $rateLimit = (int)($body['rate_limit'] ?? 30);
+    $monthlyQuota = (int)($body['monthly_quota'] ?? 1000);
+
+    if (empty(trim($name))) {
+        $response->getBody()->write(json_encode(['status' => 'error', 'message' => 'Client name is required']));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(400);
+    }
+
+    $token = Utils::generateClientToken();
+    $clients = Utils::getClients();
+    $clients[$token] = [
+        'name' => $name,
+        'created_at' => time(),
+        'rate_limit' => $rateLimit,
+        'monthly_quota' => $monthlyQuota,
+        'is_active' => true
+    ];
+    Utils::saveClients($clients);
+
+    // Audit log
+    $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    Utils::logAudit('client_create', "Client baru '{$name}' dibuat", $ip);
+
+    $response->getBody()->write(json_encode(['status' => 'success', 'token' => $token]));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+$app->put('/api/admin/clients/{token}', function (Request $request, Response $response, $args) {
+    $token = $args['token'];
+    $body = json_decode($request->getBody()->getContents(), true);
+    
+    $clients = Utils::getClients();
+    if (!isset($clients[$token])) {
+        $response->getBody()->write(json_encode(['status' => 'error', 'message' => 'Client not found']));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(404);
+    }
+
+    if (isset($body['name'])) $clients[$token]['name'] = $body['name'];
+    if (isset($body['rate_limit'])) $clients[$token]['rate_limit'] = (int)$body['rate_limit'];
+    if (isset($body['monthly_quota'])) $clients[$token]['monthly_quota'] = (int)$body['monthly_quota'];
+    if (isset($body['is_active'])) $clients[$token]['is_active'] = (bool)$body['is_active'];
+
+    Utils::saveClients($clients);
+
+    // Audit log
+    $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    Utils::logAudit('client_update', "Client '{$clients[$token]['name']}' diupdate", $ip);
+
+    $response->getBody()->write(json_encode(['status' => 'success']));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+$app->delete('/api/admin/clients/{token}', function (Request $request, Response $response, $args) {
+    $token = $args['token'];
+    $clients = Utils::getClients();
+    
+    if (!isset($clients[$token])) {
+        $response->getBody()->write(json_encode(['status' => 'error', 'message' => 'Client not found']));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(404);
+    }
+
+    $clientName = $clients[$token]['name'] ?? 'unknown';
+    unset($clients[$token]);
+    Utils::saveClients($clients);
+
+    // Audit log
+    $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    Utils::logAudit('client_delete', "Client '{$clientName}' dihapus", $ip);
+
+    $response->getBody()->write(json_encode(['status' => 'success']));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+// ================================================================
+// AI HISTORY ROUTE
+// ================================================================
+
+$app->get('/api/admin/ai-history', function (Request $request, Response $response, $args) {
+    $logFile = __DIR__ . '/../logs/ai_history.jsonl';
+    $history = [];
+    
+    if (file_exists($logFile)) {
+        $lines = file($logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if ($lines !== false) {
+            // Get last 100 entries max to prevent huge payloads
+            $lines = array_slice($lines, -100);
+            foreach ($lines as $line) {
+                $parsed = json_decode($line, true);
+                if ($parsed) {
+                    $history[] = $parsed;
+                }
+            }
+        }
+        // Reverse so newest is first
+        $history = array_reverse($history);
+    }
+
+    $response->getBody()->write(json_encode(['status' => 'success', 'history' => $history]));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+// ================================================================
+// PROMPT MANAGEMENT ROUTES
+// ================================================================
+
+$app->get('/api/admin/prompts', function (Request $request, Response $response, $args) {
+    $customPrompts = Utils::getCustomPrompts();
+    $defaultPrompts = OCRProcessor::getDefaultPrompts();
+    
+    $result = [];
+    foreach ($defaultPrompts as $type => $defaultPrompt) {
+        $result[$type] = [
+            'default' => $defaultPrompt,
+            'custom' => $customPrompts[$type] ?? null,
+            'is_custom' => isset($customPrompts[$type]) && !empty(trim($customPrompts[$type]))
+        ];
+    }
+
+    $response->getBody()->write(json_encode(['status' => 'success', 'prompts' => $result]));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+$app->post('/api/admin/prompts', function (Request $request, Response $response, $args) {
+    $body = json_decode($request->getBody()->getContents(), true);
+    $type = strtoupper($body['type'] ?? '');
+    $prompt = $body['prompt'] ?? '';
+
+    $validTypes = ['KTP', 'NPWP', 'SIM', 'KK', 'PASSPORT', 'AUTO'];
+    if (!in_array($type, $validTypes)) {
+        $response->getBody()->write(json_encode(['status' => 'error', 'message' => 'Invalid document type']));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(400);
+    }
+
+    if (empty(trim($prompt))) {
+        $response->getBody()->write(json_encode(['status' => 'error', 'message' => 'Prompt cannot be empty']));
+        return $response->withHeader('Content-Type', 'application/json')->withStatus(400);
+    }
+
+    Utils::saveCustomPrompt($type, $prompt);
+
+    // Audit log
+    $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    Utils::logAudit('prompt_update', "Prompt '{$type}' diubah ke custom", $ip);
+
+    $response->getBody()->write(json_encode(['status' => 'success']));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+$app->delete('/api/admin/prompts/{type}', function (Request $request, Response $response, $args) {
+    $type = strtoupper($args['type']);
+    Utils::deleteCustomPrompt($type);
+
+    // Audit log
+    $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    Utils::logAudit('prompt_reset', "Prompt '{$type}' direset ke default", $ip);
+
+    $response->getBody()->write(json_encode(['status' => 'success']));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+// ================================================================
+// AUDIT TRAIL ROUTES
+// ================================================================
+
+$app->get('/api/admin/audit', function (Request $request, Response $response, $args) {
+    $logs = Utils::getAuditLog();
+    $response->getBody()->write(json_encode(['status' => 'success', 'logs' => $logs]));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+$app->delete('/api/admin/audit', function (Request $request, Response $response, $args) {
+    Utils::clearAuditLog();
+
+    // Audit log (meta - log the clearing itself)
+    $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
+    Utils::logAudit('audit_clear', 'Audit trail dibersihkan', $ip);
+
+    $response->getBody()->write(json_encode(['status' => 'success']));
+    return $response->withHeader('Content-Type', 'application/json');
+});
+
+// ================================================================
+// ANALYTICS EXPORT ROUTE
+// ================================================================
+
+$app->get('/api/admin/analytics/export', function (Request $request, Response $response, $args) {
+    $params = $request->getQueryParams();
+    $from = $params['from'] ?? date('Y-m-d', strtotime('-30 days'));
+    $to = $params['to'] ?? date('Y-m-d');
+
+    $csv = Utils::exportAnalyticsCSV($from, $to);
+
+    $response->getBody()->write($csv);
+    return $response
+        ->withHeader('Content-Type', 'text/csv')
+        ->withHeader('Content-Disposition', 'attachment; filename="api_analytics_' . $from . '_to_' . $to . '.csv"');
 });
 
 $app->run();
