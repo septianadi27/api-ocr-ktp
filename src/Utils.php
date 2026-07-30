@@ -60,6 +60,14 @@ class Utils
 
     public static function isImageBlurry(string $base64, int $threshold = 100): bool
     {
+        // ponytail: Vercel PHP runtime does not ship the gd extension.
+        // Skip the check entirely (treat as not blurry) so the OCR request
+        // doesn't 500 when GD is unavailable. Set BLUR_TOLERANCE=0 to also
+        // skip the call entirely at the route level.
+        if (!function_exists('imagecreatefromstring')) {
+            return false;
+        }
+
         $imgData = base64_decode($base64);
         if (!$imgData) return false;
 
